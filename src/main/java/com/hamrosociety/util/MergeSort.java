@@ -1,4 +1,4 @@
-package com.hamrosociety.common.algorithm;
+package com.hamrosociety.util;
 
 import java.util.Comparator;
 import java.util.List;

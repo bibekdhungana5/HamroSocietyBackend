@@ -13,7 +13,7 @@
   <version>0.0.1-SNAPSHOT</version>
   <name>hamro-society-backend</name>
   <properties>
-    <java.version>21</java.version>
+    <java.version>23</java.version>
     <jjwt.version>0.12.7</jjwt.version>
   </properties>
   <dependencies>
@@ -33,6 +33,18 @@
   </dependencies>
   <build>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <annotationProcessorPaths>
+            <path>
+              <groupId>org.projectlombok</groupId>
+              <artifactId>lombok</artifactId>
+            </path>
+          </annotationProcessorPaths>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId>
         <configuration><excludes><exclude><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId></exclude></excludes></configuration>
