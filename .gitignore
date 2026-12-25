@@ -1,4 +1,7 @@
 target/
 .idea/
 *.iml
+# Secrets: never commit. .env.example has no secrets, so it is committed
 .env
+.env.*
+!.env.example
