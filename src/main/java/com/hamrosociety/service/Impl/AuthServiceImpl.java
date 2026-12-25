@@ -22,6 +22,7 @@ import com.hamrosociety.mapper.UserMapper;
 import com.hamrosociety.model.SocietyMember;
 import com.hamrosociety.model.User;
 import com.hamrosociety.repository.SocietyMemberRepository;
+import com.hamrosociety.repository.SocietyRepository;
 import com.hamrosociety.repository.UserRepository;
 import com.hamrosociety.security.CustomUserDetails;
 import com.hamrosociety.security.JwtService;
@@ -30,6 +31,7 @@ import com.hamrosociety.service.Interface.EmailCodeService;
 import com.hamrosociety.service.Interface.RefreshTokenService;
 import com.hamrosociety.service.Interface.RefreshTokenService.RotatedToken;
 import com.hamrosociety.util.ContactUtil;
+import com.hamrosociety.util.PasswordUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -41,7 +43,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -56,10 +57,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
-    private static final int BCRYPT_MAX_BYTES = 72;
-
     private final UserRepository userRepository;
     private final SocietyMemberRepository societyMemberRepository;
+    private final SocietyRepository societyRepository;
     private final EmailCodeService emailCodeService;
     private final RefreshTokenService refreshTokenService;
     private final JwtService jwtService;
@@ -93,10 +93,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(noRollbackFor = ApiException.class)
     public AuthResponse setPassword(SetPasswordRequest request) {
-        // BCrypt reads only 72 bytes, and one Nepali letter is 3 bytes
-        if (request.newPassword().getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Password is too long. Please use a shorter one");
-        }
+        PasswordUtil.checkLength(request.newPassword());
 
         Account account = findAccountForCode(request.identifier());
         emailCodeService.verify(account.email(), request.code());
@@ -255,7 +252,7 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
-        if (members.isEmpty() && !samePhone.isEmpty() && user.getPlatformRole() != PlatformRole.DEVELOPER) {
+        if (members.isEmpty() && !samePhone.isEmpty() && !canUseWithoutSociety(user)) {
             throw detailsDoNotMatch();
         }
         return members;
@@ -300,9 +297,14 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private void checkHasAccess(User user, List<SocietyMember> members) {
-        if (user.getPlatformRole() != PlatformRole.DEVELOPER && members.isEmpty()) {
+        if (members.isEmpty() && !canUseWithoutSociety(user)) {
             throw notRegistered();
         }
+    }
+
+    /** The platform admin, and people who asked to register a society (they can see the request or apply again). */
+    private boolean canUseWithoutSociety(User user) {
+        return user.getPlatformRole() == PlatformRole.DEVELOPER || societyRepository.existsByRequestedById(user.getId());
     }
 
     private ApiException blocked() {

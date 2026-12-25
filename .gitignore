@@ -1,4 +1,5 @@
 target/
+uploads/
 .idea/
 *.iml
 # Secrets: never commit. .env.example has no secrets, so it is committed

@@ -65,6 +65,11 @@ public class SecurityConfig {
                                 "/api/auth/refresh",
                                 "/api/auth/logout").permitAll()
 
+                        // PUBLIC SOCIETY REGISTRATION
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/society-registrations",
+                                "/api/society-registrations/send-code").permitAll()
+
                         // SWAGGER
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()

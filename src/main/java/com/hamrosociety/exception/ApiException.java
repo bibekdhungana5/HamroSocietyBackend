@@ -13,4 +13,17 @@ public class ApiException extends RuntimeException {
         super(message);
         this.status = status;
     }
+
+    public static ApiException badRequest(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    /** Also used for data of another society, so nobody can learn that it exists. */
+    public static ApiException notFound(String what) {
+        return new ApiException(HttpStatus.NOT_FOUND, what + " not found");
+    }
+
+    public static ApiException conflict(String message) {
+        return new ApiException(HttpStatus.CONFLICT, message);
+    }
 }

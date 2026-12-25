@@ -1,0 +1,119 @@
+package com.hamrosociety.service.Impl;
+
+import com.hamrosociety.dto.request.PaymentRequest;
+import com.hamrosociety.dto.response.PageResponse;
+import com.hamrosociety.dto.response.PaymentResponse;
+import com.hamrosociety.enums.InvoiceStatus;
+import com.hamrosociety.enums.NotificationType;
+import com.hamrosociety.exception.ApiException;
+import com.hamrosociety.mapper.FeeMapper;
+import com.hamrosociety.model.FeeInvoice;
+import com.hamrosociety.model.Payment;
+import com.hamrosociety.repository.FeeInvoiceRepository;
+import com.hamrosociety.repository.PaymentRepository;
+import com.hamrosociety.repository.SocietyMemberRepository;
+import com.hamrosociety.security.CurrentUser;
+import com.hamrosociety.service.Interface.NotificationService;
+import com.hamrosociety.service.Interface.NotificationService.Message;
+import com.hamrosociety.service.Interface.PaymentService;
+import com.hamrosociety.service.Interface.TransactionService;
+import com.hamrosociety.util.PageUtil;
+import com.hamrosociety.util.TextUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class PaymentServiceImpl implements PaymentService {
+
+    private final PaymentRepository paymentRepository;
+    private final FeeInvoiceRepository feeInvoiceRepository;
+    private final SocietyMemberRepository societyMemberRepository;
+    private final TransactionService transactionService;
+    private final NotificationService notificationService;
+    private final FeeMapper feeMapper;
+    private final CurrentUser currentUser;
+    private final SecureRandom random = new SecureRandom();
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> list(UUID householdId, int page, int size) {
+        return PageResponse.of(paymentRepository
+                .search(currentUser.societyId(), householdId, PageUtil.of(page, size))
+                .map(feeMapper::toResponse));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> myPayments(int page, int size) {
+        Pageable pageable = PageUtil.of(page, size);
+        return PageResponse.of(societyMemberRepository.findHouseholdIdByMemberId(currentUser.memberId())
+                .map(householdId -> paymentRepository.search(currentUser.societyId(), householdId, pageable)
+                        .map(feeMapper::toResponse))
+                .orElseGet(() -> Page.empty(pageable)));
+    }
+
+    /** Payment, invoice, fund and transaction are saved together, or nothing is saved. */
+    @Override
+    @Transactional
+    public PaymentResponse record(PaymentRequest request) {
+        UUID societyId = currentUser.societyId();
+        FeeInvoice invoice = feeInvoiceRepository.findByIdAndSocietyIdForUpdate(request.invoiceId(), societyId)
+                .orElseThrow(() -> ApiException.notFound("Invoice"));
+        if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getStatus() == InvoiceStatus.WAIVED) {
+            throw ApiException.conflict("This invoice is already " + invoice.getStatus());
+        }
+        BigDecimal left = invoice.getAmountDue().subtract(invoice.getAmountPaid());
+        if (request.amount().compareTo(left) > 0) {
+            throw ApiException.conflict("The payment is more than what is left: " + left);
+        }
+
+        invoice.setAmountPaid(invoice.getAmountPaid().add(request.amount()));
+        if (request.amount().compareTo(left) == 0) {
+            invoice.setStatus(InvoiceStatus.PAID);
+        } else if (invoice.getStatus() != InvoiceStatus.OVERDUE) {
+            invoice.setStatus(InvoiceStatus.PARTIAL);
+        }
+
+        Payment payment = new Payment();
+        payment.setSociety(invoice.getSociety());
+        payment.setInvoice(invoice);
+        payment.setHousehold(invoice.getHousehold());
+        payment.setAmount(request.amount());
+        payment.setMethod(request.method());
+        payment.setTransactionRef(TextUtil.clean(request.transactionRef()));
+        payment.setReceiptNo(newReceiptNo(societyId));
+        payment.setPaidAt(LocalDateTime.now());
+        payment.setReceivedBy(societyMemberRepository.getReferenceById(currentUser.memberId()));
+        paymentRepository.save(payment);
+
+        transactionService.recordPaymentIncome(payment, request.fundId());
+        notificationService.notifyHousehold(invoice.getHousehold().getId(), new Message(NotificationType.PAYMENT,
+                "Payment received", "Rs. " + request.amount() + ", receipt " + payment.getReceiptNo(),
+                "PAYMENT", payment.getId()));
+        return feeMapper.toResponse(payment);
+    }
+
+    /** Example: R-20261225-9F3A61BC */
+    private String newReceiptNo(UUID societyId) {
+        String receiptNo;
+        do {
+            byte[] bytes = new byte[4];
+            random.nextBytes(bytes);
+            receiptNo = "R-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                    + "-" + HexFormat.of().withUpperCase().formatHex(bytes);
+        } while (paymentRepository.existsBySocietyIdAndReceiptNo(societyId, receiptNo));
+        return receiptNo;
+    }
+}
