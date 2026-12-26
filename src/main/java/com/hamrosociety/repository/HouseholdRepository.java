@@ -22,6 +22,9 @@ public interface HouseholdRepository extends JpaRepository<Household, UUID> {
 
     boolean existsBySocietyIdAndHouseholdNo(UUID societyId, String householdNo);
 
+    // Removed households count too: they keep their place and can be restored
+    boolean existsByMapLocationId(UUID mapLocationId);
+
     // Locks the row until the transaction ends, so two requests cannot change it together
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT x FROM Household x WHERE x.id = :id AND x.society.id = :societyId")

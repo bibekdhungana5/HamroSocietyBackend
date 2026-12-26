@@ -46,6 +46,10 @@ public class MapRoad {
     @Column(name = "is_bidirectional", nullable = false)
     private boolean isBidirectional = true;
 
+    /** Only the bend points between the two places, as JSON [{"lat":..,"lng":..}]. Empty = straight road. */
+    @Column(name = "path_points", columnDefinition = "TEXT")
+    private String pathPoints;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
