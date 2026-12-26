@@ -8,6 +8,7 @@ import com.hamrosociety.dto.response.SocietyRequestResponse;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface SocietyRegistrationService {
 
@@ -18,6 +19,9 @@ public interface SocietyRegistrationService {
 
     /** For someone who already has an account and is logged in. */
     SocietyRequestResponse registerForCurrentUser(SocietyDetailsRequest request, MultipartFile pdf);
+
+    /** Sends a REJECTED request again with corrected details. Without a new PDF, the old one is kept. */
+    SocietyRequestResponse resubmit(UUID societyId, SocietyDetailsRequest request, MultipartFile pdf);
 
     List<SocietyRequestResponse> myRequests();
 }

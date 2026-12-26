@@ -9,9 +9,17 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.UUID;
 
+/** With an invoice, its household pays. Without one, a member or household and a note are needed. */
 public record PaymentRequest(
-        @NotNull(message = "Invoice is required")
         UUID invoiceId,
+
+        UUID householdId,
+
+        // The person who paid
+        UUID memberId,
+
+        @Size(max = 200, message = "The note can be at most 200 characters")
+        String note,
 
         @NotNull(message = "Fund is required")
         UUID fundId,

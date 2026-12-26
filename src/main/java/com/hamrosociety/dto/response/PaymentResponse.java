@@ -19,6 +19,9 @@ public record PaymentResponse(
         String transactionRef,
         PaymentStatus status,
         LocalDateTime paidAt,
-        String receivedBy
+        String receivedBy,
+        UUID paidById,
+        String paidBy,
+        String note
 ) {
 }

@@ -15,6 +15,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -64,5 +65,11 @@ public class SocietyReviewController {
     public ResponseEntity<ApiResponse<SocietyReviewResponse>> reject(@PathVariable UUID id,
                                                                      @Valid @RequestBody RejectRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Society rejected", reviewService.reject(id, request)));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable UUID id) {
+        reviewService.delete(id);
+        return ResponseEntity.ok(ApiResponse.success("Society deleted", null));
     }
 }

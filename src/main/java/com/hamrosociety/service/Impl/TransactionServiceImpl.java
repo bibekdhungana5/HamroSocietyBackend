@@ -102,10 +102,11 @@ public class TransactionServiceImpl implements TransactionService {
         Fund fund = lockActiveFund(fundId);
         fund.setBalance(fund.getBalance().add(payment.getAmount()));
 
-        Transaction income = newTransaction(fund, TransactionType.INCOME, TransactionCategory.FEE,
-                payment.getAmount(), payment.getReceivedBy());
+        boolean isFee = payment.getInvoice() != null;
+        Transaction income = newTransaction(fund, TransactionType.INCOME,
+                isFee ? TransactionCategory.FEE : TransactionCategory.OTHER, payment.getAmount(), payment.getReceivedBy());
         income.setTxnDate(payment.getPaidAt().toLocalDate());
-        income.setDescription("Fee payment " + payment.getReceiptNo());
+        income.setDescription((isFee ? "Fee payment" : payment.getNote()) + " " + payment.getReceiptNo());
         income.setPayment(payment);
         income.setApprovalStatus(ApprovalStatus.APPROVED);
         transactionRepository.save(income);

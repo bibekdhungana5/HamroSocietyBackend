@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -91,6 +92,44 @@ class MoneyTest extends ApiTestBase {
         assertThat(pay(invoice, "1").status()).isEqualTo(409);
         assertThat(get(a.adminToken(), "/api/transactions?type=INCOME").items()).hasSize(2);
         assertThat(notificationCount(a.resident())).isEqualTo(3);
+    }
+
+    @Test
+    void oneMemberCanPayWithoutAnInvoice() throws Exception {
+        String member = a.resident().getId().toString();
+        Result paid = post(a.committeeToken(), "/api/payments", direct(Map.of("memberId", member, "note", "Hall booking")));
+        assertThat(paid.status()).isEqualTo(201);
+        assertThat(paid.data().get("paidBy").asText()).isEqualTo(a.resident().getFullName());
+        assertThat(paid.data().get("paidById").asText()).isEqualTo(member);
+        assertThat(paid.data().get("invoiceId").isNull()).isTrue();
+        assertThat(balance()).isEqualByComparingTo("250");
+        assertThat(get(a.residentToken(), "/api/payments/mine").items().get(0).get("note").asText()).isEqualTo("Hall booking");
+        assertThat(get(a.adminToken(), "/api/transactions?type=INCOME").items().get(0).get("category").asText()).isEqualTo("OTHER");
+        assertThat(post(a.adminToken(), "/api/payments",
+                direct(Map.of("householdId", home.getId(), "note", "Donation"))).status()).isEqualTo(201);
+        assertThat(balance()).isEqualByComparingTo("500");
+
+        // Who and what for are needed, and only people of this society can pay
+        assertThat(post(a.adminToken(), "/api/payments", direct(Map.of("memberId", member))).status()).isEqualTo(400);
+        assertThat(post(a.adminToken(), "/api/payments", direct(Map.of("note", "x"))).status()).isEqualTo(400);
+        assertThat(post(a.adminToken(), "/api/payments",
+                direct(Map.of("memberId", a.committee().getId(), "note", "x"))).status()).isEqualTo(400); // no household
+        assertThat(post(a.adminToken(), "/api/payments",
+                direct(Map.of("memberId", b.resident().getId(), "note", "x"))).status()).isEqualTo(404);
+        assertThat(balance()).isEqualByComparingTo("500");
+    }
+
+    @Test
+    void aMemberCanPayOnlyTheirOwnHouseholdsInvoice() throws Exception {
+        String invoice = invoice("500.00");
+        Map<String, Object> body = new HashMap<>(payment(invoice, fundId, "100"));
+        body.put("memberId", a.admin().getId());
+        assertThat(post(a.adminToken(), "/api/payments", body).status()).isEqualTo(400);
+        assertThat(invoiceStatus(invoice)).isEqualTo("UNPAID");
+        body.put("memberId", a.resident().getId());
+        assertThat(post(a.adminToken(), "/api/payments", body).data().get("paidBy").asText())
+                .isEqualTo(a.resident().getFullName());
+        assertThat(invoiceStatus(invoice)).isEqualTo("PARTIAL");
     }
 
     @Test
@@ -243,6 +282,12 @@ class MoneyTest extends ApiTestBase {
 
     private Map<String, Object> payment(String invoiceId, String fund, String amount) {
         return Map.of("invoiceId", invoiceId, "fundId", fund, "amount", amount, "method", "ESEWA", "transactionRef", "E-1");
+    }
+
+    private Map<String, Object> direct(Map<String, Object> who) {
+        Map<String, Object> body = new HashMap<>(who);
+        body.putAll(Map.of("fundId", fundId, "amount", "250", "method", "CASH"));
+        return body;
     }
 
     private Result pay(String invoiceId, String amount) throws Exception {

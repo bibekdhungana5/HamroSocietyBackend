@@ -1,5 +1,6 @@
 package com.hamrosociety.service.Impl;
 
+import com.hamrosociety.dto.LocationPin;
 import com.hamrosociety.dto.request.AssignComplaintRequest;
 import com.hamrosociety.dto.request.ComplaintRequest;
 import com.hamrosociety.dto.request.ComplaintStatusRequest;
@@ -61,6 +62,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         complaint.setTitle(request.title().trim());
         complaint.setDescription(request.description().trim());
         complaint.setPriority(request.priority() == null ? ComplaintPriority.MEDIUM : request.priority());
+        complaint.setPin(LocationPin.toPin(request.location()));
         return complaintMapper.toResponse(complaintRepository.saveAndFlush(complaint));
     }
 

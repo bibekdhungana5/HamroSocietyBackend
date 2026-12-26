@@ -46,7 +46,10 @@ public class FeeMapper {
                 payment.getTransactionRef(),
                 payment.getStatus(),
                 payment.getPaidAt(),
-                payment.getReceivedBy() == null ? null : payment.getReceivedBy().getFullName()
+                payment.getReceivedBy() == null ? null : payment.getReceivedBy().getFullName(),
+                payment.getPaidBy() == null ? null : payment.getPaidBy().getId(),
+                payment.getPaidBy() == null ? null : payment.getPaidBy().getFullName(),
+                payment.getNote()
         );
     }
 }

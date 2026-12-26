@@ -28,8 +28,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -76,24 +78,56 @@ public class SocietyRegistrationServiceImpl implements SocietyRegistrationServic
     @Override
     @Transactional
     public SocietyRequestResponse registerForCurrentUser(SocietyDetailsRequest request, MultipartFile pdf) {
-        User user = userRepository.findByIdForUpdate(currentUser.userId())
-                .orElseThrow(() -> ApiException.notFound("User"));
+        User user = lockUser();
         if (user.getPlatformRole() == PlatformRole.DEVELOPER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "The platform admin cannot register a society");
         }
-        if (societyRepository.existsByRequestedByIdAndStatus(user.getId(), SocietyStatus.PENDING)) {
-            throw ApiException.conflict("You already have a society waiting for approval");
-        }
+        checkNothingPending(user);
         fileStorageService.checkPdf(pdf);
         return savePending(request, user, pdf);
     }
 
     @Override
+    @Transactional
+    public SocietyRequestResponse resubmit(UUID societyId, SocietyDetailsRequest request, MultipartFile pdf) {
+        User user = lockUser();
+        Society society = societyRepository.findByIdForUpdate(societyId)
+                .filter(s -> s.getDeletedAt() == null && s.getRequestedBy().getId().equals(user.getId()))
+                .orElseThrow(() -> ApiException.notFound("Society"));
+        if (society.getStatus() != SocietyStatus.REJECTED) {
+            throw ApiException.conflict("Only a rejected request can be sent again");
+        }
+        checkNothingPending(user);
+
+        copyDetails(society, request);
+        if (pdf != null && !pdf.isEmpty()) {
+            society.setSupportingDocUrl(fileStorageService.savePdf(pdf));
+        }
+        society.setStatus(SocietyStatus.PENDING);
+        society.setResubmittedAt(LocalDateTime.now());
+        society.setReviewRemarks(null);
+        society.setReviewedAt(null);
+        society.setReviewedBy(null);
+        return societyMapper.toRequest(societyRepository.saveAndFlush(society));
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<SocietyRequestResponse> myRequests() {
-        return societyRepository.findByRequestedByIdOrderByCreatedAtDesc(currentUser.userId()).stream()
+        return societyRepository.findByRequestedByIdAndDeletedAtIsNullOrderByCreatedAtDesc(currentUser.userId()).stream()
                 .map(societyMapper::toRequest)
                 .toList();
+    }
+
+    private User lockUser() {
+        return userRepository.findByIdForUpdate(currentUser.userId())
+                .orElseThrow(() -> ApiException.notFound("User"));
+    }
+
+    private void checkNothingPending(User user) {
+        if (societyRepository.existsByRequestedByIdAndStatus(user.getId(), SocietyStatus.PENDING)) {
+            throw ApiException.conflict("You already have a society waiting for approval");
+        }
     }
 
     private void checkCanRegister(String phone, String email) {
@@ -112,9 +146,16 @@ public class SocietyRegistrationServiceImpl implements SocietyRegistrationServic
     }
 
     private SocietyRequestResponse savePending(SocietyDetailsRequest request, User applicant, MultipartFile pdf) {
-        String contactEmail = TextUtil.clean(request.contactEmail());
-
         Society society = new Society();
+        copyDetails(society, request);
+        society.setStatus(SocietyStatus.PENDING);
+        society.setRequestedBy(applicant);
+        society.setSupportingDocUrl(fileStorageService.savePdf(pdf));
+        return societyMapper.toRequest(societyRepository.saveAndFlush(society));
+    }
+
+    private void copyDetails(Society society, SocietyDetailsRequest request) {
+        String contactEmail = TextUtil.clean(request.contactEmail());
         society.setName(request.name().trim());
         society.setSocietyType(request.societyType());
         society.setRegistrationNo(TextUtil.clean(request.registrationNo()));
@@ -126,9 +167,5 @@ public class SocietyRegistrationServiceImpl implements SocietyRegistrationServic
         society.setContactPhone(TextUtil.clean(request.contactPhone()));
         society.setContactEmail(contactEmail == null ? null : contactEmail.toLowerCase(Locale.ROOT));
         society.setEstablishedOn(request.establishedOn());
-        society.setStatus(SocietyStatus.PENDING);
-        society.setRequestedBy(applicant);
-        society.setSupportingDocUrl(fileStorageService.savePdf(pdf));
-        return societyMapper.toRequest(societyRepository.saveAndFlush(society));
     }
 }

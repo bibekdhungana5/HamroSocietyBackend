@@ -56,6 +56,10 @@ public class EmergencyAlert {
     @Column(nullable = false)
     private LocalDateTime sentAt;
 
+    /** Null when no location was added. */
+    @Embedded
+    private MapPin pin;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private AlertStatus status = AlertStatus.ACTIVE;

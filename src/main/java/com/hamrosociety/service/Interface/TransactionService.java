@@ -20,6 +20,6 @@ public interface TransactionService {
 
     TransactionResponse reject(UUID transactionId);
 
-    /** Puts a fee payment into the fund. Called by PaymentService inside its own transaction. */
+    /** Puts a payment into the fund. Called by PaymentService inside its own transaction. */
     void recordPaymentIncome(Payment payment, UUID fundId);
 }

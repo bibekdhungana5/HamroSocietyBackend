@@ -63,11 +63,24 @@ public class SocietyReviewServiceImpl implements SocietyReviewService {
     @Override
     @Transactional
     public SocietyReviewResponse approve(UUID societyId) {
-        Society society = lockPending(societyId);
+        Society society = lock(societyId);
+        if (society.getStatus() == SocietyStatus.ACTIVE) {
+            throw ApiException.conflict("This society is already approved");
+        }
         review(society, SocietyStatus.ACTIVE, null);
+        // A society that was approved before still has its admins
+        if (societyMemberRepository.countActiveAdmins(societyId) == 0) {
+            makeApplicantAdmin(society);
+        }
+        return societyMapper.toReview(society);
+    }
 
+    private void makeApplicantAdmin(Society society) {
         User applicant = society.getRequestedBy();
-        SocietyMember admin = new SocietyMember();
+        // The database allows each user and each phone only once per society
+        SocietyMember admin = societyMemberRepository.findBySocietyIdAndUserId(society.getId(), applicant.getId())
+                .or(() -> societyMemberRepository.findBySocietyIdAndPhone(society.getId(), applicant.getPhone()))
+                .orElseGet(SocietyMember::new);
         admin.setSociety(society);
         admin.setUser(applicant);
         admin.setFullName(applicant.getFullName());
@@ -75,17 +88,31 @@ public class SocietyReviewServiceImpl implements SocietyReviewService {
         admin.setEmail(applicant.getEmail());
         admin.setRole(MemberRole.ADMIN);
         admin.setRegistrationStatus(RegistrationStatus.ACTIVE);
-        admin.setJoinedOn(LocalDate.now());
+        admin.setDeletedAt(null);
+        if (admin.getJoinedOn() == null) {
+            admin.setJoinedOn(LocalDate.now());
+        }
         societyMemberRepository.save(admin);
-        return societyMapper.toReview(society);
     }
 
     @Override
     @Transactional
     public SocietyReviewResponse reject(UUID societyId, RejectRequest request) {
-        Society society = lockPending(societyId);
+        Society society = lock(societyId);
+        if (society.getStatus() == SocietyStatus.REJECTED) {
+            throw ApiException.conflict("This society is already rejected");
+        }
         review(society, SocietyStatus.REJECTED, request.reason().trim());
         return societyMapper.toReview(society);
+    }
+
+    /** SUSPENDED also blocks its members, because only an ACTIVE society can be opened. */
+    @Override
+    @Transactional
+    public void delete(UUID societyId) {
+        Society society = lock(societyId);
+        society.setStatus(SocietyStatus.SUSPENDED);
+        society.setDeletedAt(LocalDateTime.now());
     }
 
     private void review(Society society, SocietyStatus status, String reason) {
@@ -100,15 +127,12 @@ public class SocietyReviewServiceImpl implements SocietyReviewService {
     }
 
     private Society find(UUID societyId) {
-        return societyRepository.findById(societyId).orElseThrow(() -> ApiException.notFound("Society"));
+        return societyRepository.findById(societyId).filter(society -> society.getDeletedAt() == null)
+                .orElseThrow(() -> ApiException.notFound("Society"));
     }
 
-    private Society lockPending(UUID societyId) {
-        Society society = societyRepository.findByIdForUpdate(societyId)
+    private Society lock(UUID societyId) {
+        return societyRepository.findByIdForUpdate(societyId).filter(society -> society.getDeletedAt() == null)
                 .orElseThrow(() -> ApiException.notFound("Society"));
-        if (society.getStatus() != SocietyStatus.PENDING) {
-            throw ApiException.conflict("This society is already reviewed");
-        }
-        return society;
     }
 }

@@ -6,6 +6,8 @@ import com.hamrosociety.model.Society;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
+
 @Component
 @RequiredArgsConstructor
 public class SocietyMapper {
@@ -14,7 +16,9 @@ public class SocietyMapper {
 
     public SocietyRequestResponse toRequest(Society society) {
         return new SocietyRequestResponse(society.getId(), society.getName(), society.getStatus(),
-                society.getReviewRemarks(), society.getCreatedAt(), society.getReviewedAt());
+                society.getReviewRemarks(), requestedAt(society), society.getReviewedAt(),
+                society.getSocietyType(), society.getRegistrationNo(), society.getProvince(), society.getDistrict(),
+                society.getMunicipality(), society.getWardNo(), society.getAddress());
     }
 
     /** The PDF file name is not returned. The PDF has its own endpoint. */
@@ -35,8 +39,12 @@ public class SocietyMapper {
                 society.getStatus(),
                 userMapper.toResponse(society.getRequestedBy()),
                 society.getReviewRemarks(),
-                society.getCreatedAt(),
+                requestedAt(society),
                 society.getReviewedAt()
         );
+    }
+
+    private LocalDateTime requestedAt(Society society) {
+        return society.getResubmittedAt() == null ? society.getCreatedAt() : society.getResubmittedAt();
     }
 }

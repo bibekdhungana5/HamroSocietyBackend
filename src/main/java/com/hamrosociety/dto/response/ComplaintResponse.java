@@ -1,5 +1,6 @@
 package com.hamrosociety.dto.response;
 
+import com.hamrosociety.dto.LocationPin;
 import com.hamrosociety.enums.ComplaintCategory;
 import com.hamrosociety.enums.ComplaintPriority;
 import com.hamrosociety.enums.ComplaintStatus;
@@ -18,6 +19,7 @@ public record ComplaintResponse(
         String assignedTo,
         String resolutionNote,
         LocalDateTime createdAt,
-        LocalDateTime resolvedAt
+        LocalDateTime resolvedAt,
+        LocationPin location
 ) {
 }

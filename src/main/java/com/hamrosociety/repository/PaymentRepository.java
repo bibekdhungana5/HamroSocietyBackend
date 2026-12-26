@@ -21,7 +21,7 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     boolean existsBySocietyIdAndReceiptNo(UUID societyId, String receiptNo);
 
-    @EntityGraph(attributePaths = {"household", "invoice.feeType", "receivedBy"})
+    @EntityGraph(attributePaths = {"household", "invoice.feeType", "receivedBy", "paidBy"})
     @Query("""
             SELECT p FROM Payment p
             WHERE p.society.id = :societyId

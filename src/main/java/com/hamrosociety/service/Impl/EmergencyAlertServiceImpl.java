@@ -1,5 +1,6 @@
 package com.hamrosociety.service.Impl;
 
+import com.hamrosociety.dto.LocationPin;
 import com.hamrosociety.dto.request.EmergencyAlertRequest;
 import com.hamrosociety.dto.response.EmergencyAlertResponse;
 import com.hamrosociety.dto.response.PageResponse;
@@ -63,6 +64,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         alert.setTitle(request.title().trim());
         alert.setMessage(request.message().trim());
         alert.setSentAt(LocalDateTime.now());
+        alert.setPin(LocationPin.toPin(request.location()));
         emergencyAlertRepository.save(alert);
 
         notificationService.notifySociety(currentUser.societyId(), new Message(NotificationType.EMERGENCY,

@@ -8,8 +8,11 @@ import com.hamrosociety.enums.NotificationType;
 import com.hamrosociety.exception.ApiException;
 import com.hamrosociety.mapper.FeeMapper;
 import com.hamrosociety.model.FeeInvoice;
+import com.hamrosociety.model.Household;
 import com.hamrosociety.model.Payment;
+import com.hamrosociety.model.SocietyMember;
 import com.hamrosociety.repository.FeeInvoiceRepository;
+import com.hamrosociety.repository.HouseholdRepository;
 import com.hamrosociety.repository.PaymentRepository;
 import com.hamrosociety.repository.SocietyMemberRepository;
 import com.hamrosociety.security.CurrentUser;
@@ -39,6 +42,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final FeeInvoiceRepository feeInvoiceRepository;
+    private final HouseholdRepository householdRepository;
     private final SocietyMemberRepository societyMemberRepository;
     private final TransactionService transactionService;
     private final NotificationService notificationService;
@@ -69,6 +73,38 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional
     public PaymentResponse record(PaymentRequest request) {
         UUID societyId = currentUser.societyId();
+        FeeInvoice invoice = request.invoiceId() == null ? null : payInvoice(request, societyId);
+        SocietyMember paidBy = request.memberId() == null ? null : societyMemberRepository
+                .findByIdAndSocietyIdAndDeletedAtIsNull(request.memberId(), societyId)
+                .orElseThrow(() -> ApiException.notFound("Member"));
+        Household household = invoice != null ? invoice.getHousehold() : householdWithoutInvoice(request, paidBy, societyId);
+        if (paidBy != null && (paidBy.getHousehold() == null
+                || !paidBy.getHousehold().getId().equals(household.getId()))) {
+            throw ApiException.badRequest("This member does not live in this household");
+        }
+
+        Payment payment = new Payment();
+        payment.setSociety(household.getSociety());
+        payment.setInvoice(invoice);
+        payment.setHousehold(household);
+        payment.setPaidBy(paidBy);
+        payment.setNote(TextUtil.clean(request.note()));
+        payment.setAmount(request.amount());
+        payment.setMethod(request.method());
+        payment.setTransactionRef(TextUtil.clean(request.transactionRef()));
+        payment.setReceiptNo(newReceiptNo(societyId));
+        payment.setPaidAt(LocalDateTime.now());
+        payment.setReceivedBy(societyMemberRepository.getReferenceById(currentUser.memberId()));
+        paymentRepository.save(payment);
+
+        transactionService.recordPaymentIncome(payment, request.fundId());
+        notificationService.notifyHousehold(household.getId(), new Message(NotificationType.PAYMENT,
+                "Payment received", "Rs. " + request.amount() + ", receipt " + payment.getReceiptNo(),
+                "PAYMENT", payment.getId()));
+        return feeMapper.toResponse(payment);
+    }
+
+    private FeeInvoice payInvoice(PaymentRequest request, UUID societyId) {
         FeeInvoice invoice = feeInvoiceRepository.findByIdAndSocietyIdForUpdate(request.invoiceId(), societyId)
                 .orElseThrow(() -> ApiException.notFound("Invoice"));
         if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getStatus() == InvoiceStatus.WAIVED) {
@@ -85,24 +121,24 @@ public class PaymentServiceImpl implements PaymentService {
         } else if (invoice.getStatus() != InvoiceStatus.OVERDUE) {
             invoice.setStatus(InvoiceStatus.PARTIAL);
         }
+        return invoice;
+    }
 
-        Payment payment = new Payment();
-        payment.setSociety(invoice.getSociety());
-        payment.setInvoice(invoice);
-        payment.setHousehold(invoice.getHousehold());
-        payment.setAmount(request.amount());
-        payment.setMethod(request.method());
-        payment.setTransactionRef(TextUtil.clean(request.transactionRef()));
-        payment.setReceiptNo(newReceiptNo(societyId));
-        payment.setPaidAt(LocalDateTime.now());
-        payment.setReceivedBy(societyMemberRepository.getReferenceById(currentUser.memberId()));
-        paymentRepository.save(payment);
-
-        transactionService.recordPaymentIncome(payment, request.fundId());
-        notificationService.notifyHousehold(invoice.getHousehold().getId(), new Message(NotificationType.PAYMENT,
-                "Payment received", "Rs. " + request.amount() + ", receipt " + payment.getReceiptNo(),
-                "PAYMENT", payment.getId()));
-        return feeMapper.toResponse(payment);
+    private Household householdWithoutInvoice(PaymentRequest request, SocietyMember paidBy, UUID societyId) {
+        if (TextUtil.clean(request.note()) == null) {
+            throw ApiException.badRequest("Write what the payment is for");
+        }
+        if (request.householdId() != null) {
+            return householdRepository.findByIdAndSocietyIdAndDeletedAtIsNull(request.householdId(), societyId)
+                    .orElseThrow(() -> ApiException.notFound("Household"));
+        }
+        if (paidBy == null) {
+            throw ApiException.badRequest("Choose who paid");
+        }
+        if (paidBy.getHousehold() == null) {
+            throw ApiException.badRequest("Add this member to a household first");
+        }
+        return paidBy.getHousehold();
     }
 
     /** Example: R-20261225-9F3A61BC */

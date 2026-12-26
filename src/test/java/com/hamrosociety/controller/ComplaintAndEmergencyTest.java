@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -84,6 +85,31 @@ class ComplaintAndEmergencyTest extends ApiTestBase {
         assertThat(post(a.adminToken(), resolve, null).status()).isEqualTo(409);
         assertThat(get(a.residentToken(), "/api/emergency-alerts/active").data()).isEmpty();
         assertThat(get(a.adminToken(), "/api/emergency-alerts").items()).hasSize(1);
+    }
+
+    @Test
+    void complaintAndAlertCanHaveALocation() throws Exception {
+        Map<String, Object> place = Map.of("lat", 27.7, "lng", 85.3, "name", "Temple");
+        Map<String, Object> complaint = new HashMap<>(Map.of("category", "WATER", "title", "Leak", "description", "Big"));
+        complaint.put("location", place);
+        String id = post(a.residentToken(), "/api/complaints", complaint).id();
+        Result saved = get(a.adminToken(), "/api/complaints/" + id);
+        assertThat(saved.data().at("/location/lat").asDouble()).isEqualTo(27.7);
+        assertThat(saved.data().at("/location/name").asText()).isEqualTo("Temple");
+        assertThat(get(a.adminToken(), "/api/complaints/" + complaint()).data().get("location").isNull()).isTrue();
+
+        Map<String, Object> alert = new HashMap<>(Map.of("alertType", "FIRE", "severity", "CRITICAL",
+                "title", "Fire", "message", "Help"));
+        alert.put("location", Map.of("lat", 27.7, "lng", 85.3));
+        assertThat(post(a.adminToken(), "/api/emergency-alerts", alert).status()).isEqualTo(201);
+        var active = get(a.residentToken(), "/api/emergency-alerts/active").data().get(0);
+        assertThat(active.at("/location/lng").asDouble()).isEqualTo(85.3);
+        assertThat(active.at("/location/name").isNull()).isTrue();
+
+        for (Map<String, Object> wrong : List.of(Map.<String, Object>of("lat", 27.7), Map.<String, Object>of("lat", 91, "lng", 85))) {
+            alert.put("location", wrong);
+            assertThat(post(a.adminToken(), "/api/emergency-alerts", alert).status()).isEqualTo(400);
+        }
     }
 
     @Test

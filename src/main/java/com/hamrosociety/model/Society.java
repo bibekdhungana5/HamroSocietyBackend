@@ -60,6 +60,10 @@ public class Society {
 
     private LocalDate establishedOn;
 
+    /** The corners of the society on the map, as JSON [{"lat":..,"lng":..}]. Null = not drawn yet. */
+    @Column(columnDefinition = "TEXT")
+    private String boundary;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private SocietyStatus status = SocietyStatus.PENDING;
@@ -76,6 +80,12 @@ public class Society {
     private User reviewedBy;
 
     private LocalDateTime reviewedAt;
+
+    /** When a rejected request was last sent again. Null = never. */
+    private LocalDateTime resubmittedAt;
+
+    /** Deleted by the developer. The data stays in the database, but nobody can open the society. */
+    private LocalDateTime deletedAt;
 
     @Column(length = 500)
     private String reviewRemarks;

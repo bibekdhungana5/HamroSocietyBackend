@@ -1,5 +1,6 @@
 package com.hamrosociety.dto.response;
 
+import com.hamrosociety.dto.LocationPin;
 import com.hamrosociety.enums.AlertSeverity;
 import com.hamrosociety.enums.AlertStatus;
 import com.hamrosociety.enums.AlertType;
@@ -15,6 +16,7 @@ public record EmergencyAlertResponse(
         String message,
         AlertStatus status,
         String sentBy,
-        LocalDateTime sentAt
+        LocalDateTime sentAt,
+        LocationPin location
 ) {
 }

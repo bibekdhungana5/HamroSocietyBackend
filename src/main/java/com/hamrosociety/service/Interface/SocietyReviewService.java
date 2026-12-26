@@ -16,7 +16,12 @@ public interface SocietyReviewService {
 
     Resource getDocument(UUID societyId);
 
+    /** Also works for a society that was rejected before. */
     SocietyReviewResponse approve(UUID societyId);
 
+    /** Also works for an approved society: its members lose access until it is approved again. */
     SocietyReviewResponse reject(UUID societyId, RejectRequest request);
+
+    /** Hides the society from everyone. Its data stays in the database. */
+    void delete(UUID societyId);
 }

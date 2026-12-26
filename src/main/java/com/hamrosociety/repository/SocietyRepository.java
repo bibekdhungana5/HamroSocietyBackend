@@ -20,14 +20,19 @@ public interface SocietyRepository extends JpaRepository<Society, UUID> {
 
     List<Society> findByRequestedById(UUID userId);
 
-    List<Society> findByRequestedByIdOrderByCreatedAtDesc(UUID userId);
+    List<Society> findByRequestedByIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId);
 
     boolean existsByRequestedById(UUID userId);
 
     boolean existsByRequestedByIdAndStatus(UUID userId, SocietyStatus status);
 
     @EntityGraph(attributePaths = "requestedBy")
-    @Query("SELECT s FROM Society s WHERE :status IS NULL OR s.status = :status ORDER BY s.createdAt DESC")
+    @Query("""
+            SELECT s FROM Society s
+            WHERE s.deletedAt IS NULL
+              AND (:status IS NULL OR s.status = :status)
+            ORDER BY COALESCE(s.resubmittedAt, s.createdAt) DESC
+            """)
     Page<Society> findForReview(SocietyStatus status, Pageable pageable);
 
     // Locks the row until the transaction ends, so two requests cannot change it together

@@ -22,6 +22,7 @@ class MapTest extends ApiTestBase {
 
     private static final String LOCATIONS = "/api/map/locations";
     private static final String ROADS = "/api/map/roads";
+    private static final String BOUNDARY = "/api/map/boundary";
 
     @Autowired private MapLocationRepository locations;
 
@@ -299,7 +300,111 @@ class MapTest extends ApiTestBase {
                 "27.7,85.3", "27.7,85.3007", "27.7005,85.3007", "27.7005,85.3002");
     }
 
+    // ---------- my location ----------
+
+    @Test
+    void routeFromAPointJoinsTheNearestRoad() throws Exception {
+        road(gate, temple, true);
+
+        Result route = routeFrom(27.7004, 85.3005, temple);
+        assertThat(route.status()).isEqualTo(200);
+        assertThat(polyline(route)).containsExactly("27.7004,85.3005", "27.7004,85.3", "27.701,85.3");
+        assertThat(total(route)).isCloseTo(115.94, within(0.05));
+        assertThat(route.data().get("places").get(0).get("name").asText()).isEqualTo("My location");
+        // The point is not saved as a place
+        assertThat(get(a.residentToken(), LOCATIONS).data()).hasSize(3);
+    }
+
+    @Test
+    void wrongPointsAreRejected() throws Exception {
+        road(gate, temple, true);
+        assertThat(routeFrom(91, 85.3, temple).status()).isEqualTo(400);
+        assertThat(routeFrom(27.7, 85.3, place(b, "Other", 27.7, 85.3)).status()).isEqualTo(404);
+        Result far = routeFrom(27.72, 85.3, temple);
+        assertThat(far.status()).isEqualTo(404);
+        assertThat(far.body().get("message").asText()).isEqualTo("There is no road within 100 m of My location");
+    }
+
+    @Test
+    void routeToAMarkedPointFollowsTheRoads() throws Exception {
+        road(gate, temple, true);
+
+        // Both points are beside the road, one on each side
+        Result route = routeBetween(point(27.7002, 85.3005), point(27.7008, 85.2995));
+        assertThat(route.status()).isEqualTo(200);
+        assertThat(polyline(route))
+                .containsExactly("27.7002,85.3005", "27.7002,85.3", "27.7008,85.3", "27.7008,85.2995");
+        assertThat(get(a.residentToken(), LOCATIONS).data()).hasSize(3);
+    }
+
+    @Test
+    void routeToAMarkedPointTakesTheShortestRoads() throws Exception {
+        String corner = place(a, "Corner", 27.7, 85.305);
+        road(gate, temple, true);
+        road(gate, corner, true);
+        road(corner, temple, true);
+
+        // From the gate to the temple the direct road is shorter than the one over the corner
+        assertThat(polyline(routeBetween(point(27.7, 85.3), point(27.701, 85.3))))
+                .containsExactly("27.7,85.3", "27.701,85.3");
+    }
+
+    @Test
+    void wrongMarkedPointsAreRejected() throws Exception {
+        road(gate, temple, true);
+        assertThat(routeBetween(point(27.7, 85.3), point(91, 85.3)).status()).isEqualTo(400);
+        assertThat(post(a.residentToken(), BETWEEN, Map.of("from", point(27.7, 85.3))).status()).isEqualTo(400);
+
+        Result far = routeBetween(point(27.7, 85.3), point(27.72, 85.3));
+        assertThat(far.status()).isEqualTo(404);
+        assertThat(far.body().get("message").asText())
+                .isEqualTo("There is no road within 100 m of the marked place");
+        // Another society has its own roads
+        assertThat(post(b.residentToken(), BETWEEN,
+                Map.of("from", point(27.7, 85.3), "to", point(27.701, 85.3))).status()).isEqualTo(404);
+    }
+
+    // ---------- boundary ----------
+
+    @Test
+    void adminDrawsTheBoundaryAndMembersSeeIt() throws Exception {
+        assertThat(get(a.residentToken(), BOUNDARY).data()).isEmpty();
+
+        List<Map<String, Object>> corners = List.of(point(27.69, 85.29), point(27.71, 85.29), point(27.71, 85.31));
+        assertThat(put(a.adminToken(), BOUNDARY, Map.of("points", corners)).status()).isEqualTo(200);
+        assertThat(coordinates(get(a.residentToken(), BOUNDARY).data()))
+                .containsExactly("27.69,85.29", "27.71,85.29", "27.71,85.31");
+        assertThat(get(b.residentToken(), BOUNDARY).data()).isEmpty();
+
+        assertThat(delete(a.adminToken(), BOUNDARY).status()).isEqualTo(200);
+        assertThat(get(a.residentToken(), BOUNDARY).data()).isEmpty();
+    }
+
+    @Test
+    void wrongBoundariesAreRejected() throws Exception {
+        List<Map<String, Object>> two = List.of(point(27.69, 85.29), point(27.71, 85.29));
+        assertThat(put(a.adminToken(), BOUNDARY, Map.of("points", two)).status()).isEqualTo(400);
+        assertThat(put(a.adminToken(), BOUNDARY, Map.of()).status()).isEqualTo(400);
+        List<Map<String, Object>> wrong = List.of(point(27.69, 85.29), point(27.71, 85.29), point(95, 85.31));
+        assertThat(put(a.adminToken(), BOUNDARY, Map.of("points", wrong)).status()).isEqualTo(400);
+
+        List<Map<String, Object>> good = List.of(point(27.69, 85.29), point(27.71, 85.29), point(27.71, 85.31));
+        assertThat(put(a.residentToken(), BOUNDARY, Map.of("points", good)).status()).isEqualTo(403);
+        assertThat(put(a.committeeToken(), BOUNDARY, Map.of("points", good)).status()).isEqualTo(403);
+        assertThat(delete(a.residentToken(), BOUNDARY).status()).isEqualTo(403);
+    }
+
     // ---------- helpers ----------
+
+    private static final String BETWEEN = "/api/map/route/between-points";
+
+    private Result routeBetween(Map<String, Object> from, Map<String, Object> to) throws Exception {
+        return post(a.residentToken(), BETWEEN, Map.of("from", from, "to", to));
+    }
+
+    private Result routeFrom(double lat, double lng, String to) throws Exception {
+        return post(a.residentToken(), "/api/map/route/from-point?to=" + to, point(lat, lng));
+    }
 
     private String place(TestSociety society, String name, double lat, double lng) throws Exception {
         return post(society.adminToken(), LOCATIONS, location(name, lat, lng)).id();

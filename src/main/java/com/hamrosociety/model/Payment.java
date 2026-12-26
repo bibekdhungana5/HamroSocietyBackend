@@ -40,6 +40,15 @@ public class Payment {
     @JoinColumn(name = "household_id")
     private Household household;
 
+    /** The person who paid. Null = the household as a whole. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "paid_by")
+    private SocietyMember paidBy;
+
+    /** What the money is for, when there is no invoice. */
+    @Column(length = 200)
+    private String note;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 

@@ -2,6 +2,7 @@ package com.hamrosociety.service.Impl;
 
 import com.hamrosociety.dto.MapPoint;
 import com.hamrosociety.dto.response.RouteResponse;
+import com.hamrosociety.enums.LocationType;
 import com.hamrosociety.exception.ApiException;
 import com.hamrosociety.mapper.LocationMapper;
 import com.hamrosociety.mapper.RoadMapper;
@@ -72,22 +73,62 @@ public class RouteServiceImpl implements RouteService {
     @Transactional(readOnly = true)
     public RouteResponse find(UUID fromId, UUID toId) {
 
-        UUID societyId = currentUser.societyId();
+        Map<UUID, MapLocation> places = findPlaces();
 
-        Map<UUID, MapLocation> places = locationRepository.findBySocietyId(societyId)
-                .stream()
-                .collect(Collectors.toMap(MapLocation::getId, Function.identity()));
+        MapLocation from = findPlace(fromId, places);
+        return find(from, findPlace(toId, places), places);
+    }
 
-        MapLocation from = places.get(fromId);
-        MapLocation to = places.get(toId);
-        if (from == null || to == null) {
+    @Override
+    @Transactional(readOnly = true)
+    public RouteResponse findFromPoint(MapPoint point, UUID toId) {
+
+        Map<UUID, MapLocation> places = findPlaces();
+        return find(unsavedPlace("My location", point), findPlace(toId, places), places);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RouteResponse findBetweenPoints(MapPoint from, MapPoint to) {
+
+        return find(unsavedPlace("the starting point", from), unsavedPlace("the marked place", to), findPlaces());
+    }
+
+    /** It is joined to the nearest road like a house. */
+    private MapLocation unsavedPlace(String name, MapPoint point) {
+
+        MapLocation place = new MapLocation();
+        place.setId(UUID.randomUUID());
+        place.setName(name);
+        place.setLocationType(LocationType.OTHER);
+        place.setLatitude(BigDecimal.valueOf(GeoUtil.roundCoordinate(point.lat())));
+        place.setLongitude(BigDecimal.valueOf(GeoUtil.roundCoordinate(point.lng())));
+        return place;
+    }
+
+    private MapLocation findPlace(UUID id, Map<UUID, MapLocation> places) {
+
+        MapLocation place = places.get(id);
+        if (place == null) {
             throw ApiException.notFound("Place");
         }
-        if (fromId.equals(toId)) {
+        return place;
+    }
+
+    private Map<UUID, MapLocation> findPlaces() {
+
+        return locationRepository.findBySocietyId(currentUser.societyId())
+                .stream()
+                .collect(Collectors.toMap(MapLocation::getId, Function.identity()));
+    }
+
+    private RouteResponse find(MapLocation from, MapLocation to, Map<UUID, MapLocation> places) {
+
+        if (from.getId().equals(to.getId())) {
             return toResponse(List.of(from), 0, List.of(MapPoint.of(from)));
         }
 
-        List<RoadLine> roads = roadRepository.findAllEdgesForGraph(societyId)
+        List<RoadLine> roads = roadRepository.findAllEdgesForGraph(currentUser.societyId())
                 .stream()
                 .map(this::toRoadLine)
                 .toList();

@@ -64,6 +64,10 @@ public class Complaint {
 
     private LocalDateTime resolvedAt;
 
+    /** Null when no location was added. */
+    @Embedded
+    private MapPin pin;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

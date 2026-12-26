@@ -1,5 +1,6 @@
 package com.hamrosociety.mapper;
 
+import com.hamrosociety.dto.LocationPin;
 import com.hamrosociety.dto.response.ComplaintResponse;
 import com.hamrosociety.model.Complaint;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,8 @@ public class ComplaintMapper {
                 complaint.getAssignedTo() == null ? null : complaint.getAssignedTo().getFullName(),
                 complaint.getResolutionNote(),
                 complaint.getCreatedAt(),
-                complaint.getResolvedAt()
+                complaint.getResolvedAt(),
+                LocationPin.of(complaint.getPin())
         );
     }
 }

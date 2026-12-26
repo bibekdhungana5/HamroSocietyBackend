@@ -62,7 +62,76 @@ class SocietyRegistrationTest extends ApiTestBase {
         assertThat(get(active.data().get("accessToken").asText(), "/api/notifications").status()).isEqualTo(200);
 
         assertThat(post(developerToken(), url + "/approve", null).status()).isEqualTo(409);
+    }
+
+    @Test
+    void developerCanChangeTheDecisionLater() throws Exception {
+        String url = "/api/developer/societies/" + register(sendCode(), PDF).id();
+        assertThat(post(developerToken(), url + "/reject", Map.of("reason", "x")).status()).isEqualTo(200);
         assertThat(post(developerToken(), url + "/reject", Map.of("reason", "x")).status()).isEqualTo(409);
+        assertThat(post(developerToken(), url + "/approve", null).status()).isEqualTo(200);
+        String adminToken = login().data().get("accessToken").asText();
+        assertThat(get(adminToken, "/api/notifications").status()).isEqualTo(200);
+
+        // Rejected after approval: the members are locked out, also with a token they already have
+        assertThat(post(developerToken(), url + "/reject", Map.of("reason", "Fake papers")).status()).isEqualTo(200);
+        assertThat(get(adminToken, "/api/notifications").status()).isNotEqualTo(200);
+        assertThat(login().data().get("societies")).isEmpty();
+
+        // Approved again: the same admin comes back, not a second one
+        assertThat(post(developerToken(), url + "/approve", null).status()).isEqualTo(200);
+        assertThat(login().data().at("/societies/0/role").asText()).isEqualTo("ADMIN");
+        assertThat(members.count()).isEqualTo(1);
+    }
+
+    @Test
+    void deletedSocietyIsHiddenFromEveryone() throws Exception {
+        String id = register(sendCode(), PDF).id();
+        String url = "/api/developer/societies/" + id;
+        post(developerToken(), url + "/approve", null);
+        String token = login().data().get("accessToken").asText();
+        assertThat(delete(token, url).status()).isEqualTo(403);
+        assertThat(delete(developerToken(), url).status()).isEqualTo(200);
+
+        assertThat(get(developerToken(), url).status()).isEqualTo(404);
+        assertThat(delete(developerToken(), url).status()).isEqualTo(404);
+        assertThat(post(developerToken(), url + "/approve", null).status()).isEqualTo(404);
+        assertThat(get(developerToken(), "/api/developer/societies").items()).isEmpty();
+        assertThat(get(token, "/api/notifications").status()).isNotEqualTo(200);
+        Result login = login();
+        assertThat(login.data().get("societies")).isEmpty();
+        String newToken = login.data().get("accessToken").asText();
+        assertThat(get(newToken, "/api/society-registrations/mine").data()).isEmpty();
+        assertThat(applyAgain(newToken).status()).isEqualTo(201);
+        assertThat(societies.existsById(UUID.fromString(id))).isTrue(); // the data is kept
+    }
+
+    @Test
+    void rejectedRequestCanBeSentAgain() throws Exception {
+        String id = register(sendCode(), PDF).id();
+        String token = login().data().get("accessToken").asText();
+        assertThat(resubmit(token, id, null).status()).isEqualTo(409); // still PENDING
+        post(developerToken(), "/api/developer/societies/" + id + "/reject", Map.of("reason", "Wrong ward"));
+
+        TestSociety other = newSociety("Other");
+        assertThat(resubmit(other.adminToken(), id, null).status()).isEqualTo(404);
+        assertThat(resubmit(token, id, "not a pdf".getBytes()).status()).isEqualTo(400);
+
+        Result again = resubmit(token, id, null);
+        assertThat(again.status()).isEqualTo(200);
+        assertThat(again.id()).isEqualTo(id);
+        assertThat(again.data().get("status").asText()).isEqualTo("PENDING");
+        assertThat(again.data().get("name").asText()).isEqualTo("Fixed Name");
+        assertThat(again.data().get("wardNo").asInt()).isEqualTo(7);
+        assertThat(again.data().get("reviewRemarks").isNull()).isTrue();
+        assertThat(resubmit(token, id, null).status()).isEqualTo(409);
+
+        // Without a new PDF the old one is still there
+        byte[] file = mockMvc.perform(request(org.springframework.http.HttpMethod.GET,
+                "/api/developer/societies/" + id + "/document").header("Authorization", "Bearer " + developerToken()))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(file).isEqualTo(PDF);
+        assertThat(post(developerToken(), "/api/developer/societies/" + id + "/approve", null).status()).isEqualTo(200);
     }
 
     @Test
@@ -156,6 +225,16 @@ class SocietyRegistrationTest extends ApiTestBase {
         return perform(multipart("/api/society-registrations/mine").file(new MockMultipartFile("document", PDF))
                 .param("name", "Second Try").param("societyType", "RESIDENTIAL_SOCIETY").param("province", "Bagmati")
                 .param("district", "Lalitpur").param("municipality", "Lalitpur").param("wardNo", "5"), token);
+    }
+
+    private Result resubmit(String token, String id, byte[] pdf) throws Exception {
+        var builder = multipart("/api/society-registrations/mine/" + id + "/resubmit");
+        if (pdf != null) {
+            builder.file(new MockMultipartFile("document", pdf));
+        }
+        return perform(builder.param("name", "Fixed Name").param("societyType", "RESIDENTIAL_SOCIETY")
+                .param("province", "Bagmati").param("district", "Lalitpur").param("municipality", "Lalitpur")
+                .param("wardNo", "7"), token);
     }
 
     private Result login() throws Exception {
